@@ -16,7 +16,7 @@ object Netuner {
     external fun setAutoWeights(on: Boolean)
     external fun setIPv6Mode(mode: String)
     external fun setLimit(name: String, mbps: Double)
-    external fun setLimitsJSON(json: String)
+    external fun setLimitsJSON(json: String?)
     external fun limitsJSON(): String
     external fun parseLimit(text: String): Double
     external fun newer(current: String, tag: String): Boolean
