@@ -62,7 +62,6 @@ kotlin {
 
 dependencies {
     // Built by scripts/build-go.sh (gomobile bind of golib/netmerge).
-    implementation(files("libs/netmerge.aar"))
 
     implementation(platform("androidx.compose:compose-bom:2025.06.00"))
     implementation("androidx.compose.ui:ui")

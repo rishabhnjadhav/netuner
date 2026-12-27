@@ -132,6 +132,13 @@ impl Sched {
         }
     }
 
+    /// (index, name, IPv4 state, IPv6 state, open flows, total, failed, weight) per adapter.
+    #[allow(dead_code)] // used by the Android engine
+    pub fn snapshot(&self) -> Vec<(u32, String, State, State, usize, u64, u64, f64)> {
+        self.slots.iter().map(|s| (s.index, s.name.clone(), s.tier(0), s.tier(1),
+            s.count(0, false) + s.count(1, false), s.total, s.failed, s.weight[0])).collect()
+    }
+
     /// Links with IPv4 internet, and whether anything is moving.
     pub fn activity(&self) -> (usize, bool) {
         (self.slots.iter().filter(|s| s.state[0] == State::Up).count(),
