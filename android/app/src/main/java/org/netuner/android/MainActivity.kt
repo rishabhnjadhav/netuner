@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val bars = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         super.onCreate(savedInstanceState)
         // Some phones (ColorOS) keep apps at 60 Hz unless they ask, which made scrolling feel slow.
         @Suppress("DEPRECATION") val d = windowManager.defaultDisplay

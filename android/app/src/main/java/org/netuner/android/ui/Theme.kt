@@ -31,9 +31,9 @@ private val DarkPalette = Palette(
     good = Color(0xFF34D399),
     warn = Color(0xFFFBBF24),
     bad = Color(0xFFF87171),
-    backgroundTop = Color(0xFF0B1120),
-    backgroundBottom = Color(0xFF111C33),
-    card = Color(0xFF16223B),
+    backgroundTop = Color(0xFF000000),
+    backgroundBottom = Color(0xFF000000),
+    card = Color(0xFF0E0E0E),
     muted = Color(0xFF94A3B8),
 )
 
@@ -53,7 +53,7 @@ private val LightPalette = Palette(
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 
 @Composable
-fun NetunerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun NetunerTheme(dark: Boolean = true, content: @Composable () -> Unit) {
     val palette = if (dark) DarkPalette else LightPalette
     val scheme = if (dark) {
         darkColorScheme(

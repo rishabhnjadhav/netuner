@@ -148,7 +148,7 @@ fun MainScreen(
             VersionLine(version, update)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Android port of Netuner by Rohit Mahto · MIT",
+                "Netuner by Rishabh Jadhav",
                 color = p.muted.copy(alpha = 0.7f),
                 fontSize = 12.sp,
             )
@@ -516,7 +516,7 @@ private fun SupportCard() {
                 Text("Support Netuner", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             }
             Text("Free, no ads, no tracking. A tip keeps it going.", color = p.muted, fontSize = 13.sp)
-            OutlinedButton(onClick = { uri.openUri("https://ko-fi.com/champdev") }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { uri.openUri("https://ko-fi.com/rishabhjadhav") }, modifier = Modifier.fillMaxWidth()) {
                 Ico(R.drawable.ic_coffee, p.cell, 18.dp)
                 Spacer(Modifier.width(8.dp))
                 Text("Ko-fi")
