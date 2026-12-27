@@ -1,0 +1,15 @@
+[package]
+name = "netuner"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "signal", "macros", "sync"] }
+tun = { version = "0.8", features = ["async"] }
+ipstack = "1.0"
+ksni = { version = "0.3", features = ["blocking"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+netdev = "0.31"
+socket2 = { version = "0.5", features = ["all"] }
