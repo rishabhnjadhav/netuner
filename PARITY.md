@@ -22,6 +22,8 @@ Builds on CachyOS with rustc 1.100.1 and passes its 5 tests. Not yet tried with 
 
 - Windows and macOS: `list`, `limit`, `socks` only (not compiled or tested). Android: app plus Rust engine (not compiled or tested; no per-app grouping or link-speed seeding).
 
+- Use All Adapters, Internet Check (without Network's Own DNS), ISP names (from ipinfo.io), Check For Updates: not tested. The update check finds nothing while the repository is private.
+
 ## Known differences
 Probe failures are set aside only while a link receives data (the original also considers uploads and recent timeouts).
 Limit file format and location, auto-pause timing need checking.
@@ -33,4 +35,5 @@ status/on/off/quit, autostart, other saved settings, update check, `-mtu`, `-log
 Address-change estimate reset and OS byte counters (Netuner counts relayed bytes).
 Also in the source, not ported: Game Mode, phone detection/standby/data saver, translations, adapter aliases, provider names, custom internet check, Waybar output.
 
-The `android/` app is Net-Merge for Android (MIT) renamed to Netuner. Its Go engine is replaced by android/rust.
+
+The Android app is in its own repository, netuner-android.

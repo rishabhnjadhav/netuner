@@ -30,7 +30,7 @@ pub fn install() -> io::Result<()> {
         let _ = fs::remove_file(BIN);
         fs::copy(me, BIN)?;
     }
-    put(UNIT, &format!("[Unit]\nDescription=Netuner\n\n[Service]\nEnvironment=SUDO_USER={user}\nExecStart={BIN} run\nRestart=on-failure\nRestartSec=5\n"))?;
+    put(UNIT, &format!("[Unit]\nDescription=Netuner\n\n[Service]\nEnvironment=SUDO_USER={user}\nExecStart={BIN} run\nExecStopPost={BIN} cleanup\nRestart=on-failure\nRestartSec=5\n"))?;
     // Lets this user start (only start) this one service without a password.
     put(RULE, &format!("polkit.addRule(function(a, s) {{\n  if (a.id == \"org.freedesktop.systemd1.manage-units\" && a.lookup(\"unit\") == \"netuner.service\" && a.lookup(\"verb\") == \"start\" && s.user == \"{user}\") return polkit.Result.YES;\n}});\n"))?;
     put(ICON, include_str!("../assets/netuner.svg"))?;

@@ -5,3 +5,4 @@
 /android/local.properties
 /android/rust/target
 /android/app/src/main/jniLibs
+*.jks

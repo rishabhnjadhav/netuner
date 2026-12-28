@@ -34,7 +34,7 @@ impl Limiter {
     }
 }
 
-fn path() -> PathBuf {
+pub fn path() -> PathBuf {
     // Under sudo, use the calling user's file so `run`, `limit` and `tray` share it.
     env::var("SUDO_USER").ok().map(|u| PathBuf::from("/home").join(u).join(".config"))
         .or_else(|| env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))

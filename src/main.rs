@@ -9,6 +9,10 @@ mod limit;
 #[cfg(target_os = "linux")]
 mod logo;
 mod sched;
+#[cfg(target_os = "linux")]
+mod settings;
+#[cfg(target_os = "linux")]
+mod online;
 mod socks;
 #[cfg_attr(target_os = "linux", path = "net_linux.rs")]
 #[cfg_attr(not(target_os = "linux"), path = "net_other.rs")]
@@ -33,8 +37,6 @@ type Shared = Arc<Mutex<Sched>>;
 
 /// Rescan every 3 s; probe down links every 4 s, up links every 15 s; tick every 1 s.
 fn monitor(sched: Shared, include: Vec<String>) {
-    let targets: [[&str; 2]; 2] = [["1.1.1.1:443", "8.8.8.8:443"],
-        ["[2606:4700:4700::1111]:443", "[2001:4860:4860::8888]:443"]];
     for second in 0u64.. {
         let found = (second % 3 == 0).then(|| discover(&include));
         let mut s = sched.lock().unwrap();
@@ -61,7 +63,11 @@ fn monitor(sched: Shared, include: Vec<String>) {
                 slot.probed[f] = Some(Instant::now());
                 let (index, sched) = (slot.index, sched.clone());
                 thread::spawn(move || {
-                    let up = targets[f].iter().any(|t| dial_pinned(index, t.parse().unwrap(), 2).is_ok());
+                    #[cfg(target_os = "linux")]
+                    let targets = settings::targets(f);
+                    #[cfg(not(target_os = "linux"))]
+                    let targets: &[&str] = [&["1.1.1.1:443", "8.8.8.8:443"][..], &["[2606:4700:4700::1111]:443"][..]][f];
+                    let up = targets.iter().any(|t| dial_pinned(index, t.parse().unwrap(), 2).is_ok());
                     sched.lock().unwrap().probe_result(index, f, up);
                 });
             }

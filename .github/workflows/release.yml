@@ -1,0 +1,37 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux }
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: macos }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - shell: bash
+        run: |
+          cd target/release
+          if [ -f netuner.exe ]; then 7z a ../../netuner-${{ matrix.name }}.zip netuner.exe
+          else tar czf ../../netuner-${{ matrix.name }}.tar.gz netuner; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: netuner-${{ matrix.name }}.*
+  publish:
+    needs: [desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" netuner-* --repo "$GITHUB_REPOSITORY" --title "Netuner $GITHUB_REF_NAME (beta)" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

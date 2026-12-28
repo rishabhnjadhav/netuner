@@ -74,6 +74,8 @@ pub async fn run(sched: Arc<Mutex<Sched>>) -> io::Result<()> {
     let mut timer = tokio::time::interval(Duration::from_millis(250));
     let (mut auto, mut auto_enabled, mut user_off) = (AutoPause::new(), true, false);
     let mut checked = std::time::Instant::now();
+    let (mut blocked, mut v6_checked) = (false, std::time::Instant::now());
+    tun_linux::block_v6(false); // left over from a run that was killed
     loop {
         let stream = tokio::select! {
             s = stack.accept() => s.map_err(io::Error::other)?,
@@ -98,7 +100,13 @@ pub async fn run(sched: Arc<Mutex<Sched>>) -> io::Result<()> {
                     else { tun_linux::cleanup(); }
                     on = want;
                 }
-                control::publish(on.then(|| format!("netuner is ON (tun, pid {}, up {}s)\nIPv6: not captured\n{}",
+                if !on { blocked = false; } // cleanup() removed the routes
+                else if v6_checked.elapsed() >= Duration::from_secs(1) {
+                    v6_checked = std::time::Instant::now();
+                    let block = crate::settings::on("all_adapters") && !sched.lock().unwrap().v6_covers_all();
+                    if block != blocked { tun_linux::block_v6(block); blocked = block; }
+                }
+                control::publish(on.then(|| format!("netuner is ON (tun, pid {}, up {}s)\nIPv6: not captured (blocked while Use All Adapters applies)\n{}",
                     std::process::id(), since.elapsed().as_secs(), sched.lock().unwrap().report())), auto_enabled);
                 continue;
             }

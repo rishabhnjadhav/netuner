@@ -1,12 +1,53 @@
 //! Status tray (after internal/tray), run as the desktop user; it controls `netuner run`.
-use crate::{control, install, limit, logo};
+use crate::{control, install, limit, logo, online, settings};
+use std::{collections::HashMap, sync::{Arc, Mutex}};
 use std::os::{linux::net::SocketAddrExt, unix::net::{SocketAddr, UnixListener}};
 use ksni::{blocking::TrayMethods, menu::*, MenuItem};
 use std::{io, thread, time::Duration};
 
 const PRESETS: [f64; 7] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0];
 
-struct Tray { status: Option<String>, speeds: Vec<(String, f64, f64)> }
+struct Tray { status: Option<String>, speeds: Vec<(String, f64, f64)>, online: Arc<Mutex<Online>> }
+
+#[derive(Default)]
+struct Online { isp: HashMap<String, String>, update: Option<String> }
+
+fn toggle(label: &str, key: &'static str) -> MenuItem<Tray> {
+    let ticked = settings::on(key);
+    CheckmarkItem {
+        label: label.into(), checked: ticked,
+        activate: Box::new(move |_| settings::set(key, if ticked { "off" } else { "on" })),
+        ..Default::default()
+    }.into()
+}
+
+fn check_menu() -> Vec<MenuItem<Tray>> {
+    let current = settings::get("check").unwrap_or_else(|| "default".into());
+    settings::CHECKS.iter().map(|&(id, label, _)| CheckmarkItem {
+        label: label.into(), checked: current == id,
+        activate: Box::new(move |_: &mut Tray| settings::set("check", id)),
+        ..Default::default()
+    }.into()).collect()
+}
+
+/// Looks up ISP names every 10 minutes and releases every 6 hours, while ticked.
+fn watch_online(shared: Arc<Mutex<Online>>) {
+    thread::spawn(move || for tick in 0u64.. {
+        if settings::on("isp") {
+            for (name, _, _) in counters() {
+                let known = shared.lock().unwrap().isp.contains_key(&name);
+                if !known || tick % 120 == 0 {
+                    if let Some(isp) = online::isp(&name) { shared.lock().unwrap().isp.insert(name, isp); }
+                }
+            }
+        }
+        if settings::on("updates") && tick % 4320 == 0 {
+            let update = online::newer_release();
+            shared.lock().unwrap().update = update;
+        }
+        thread::sleep(Duration::from_secs(5));
+    });
+}
 
 /// OS byte counters (received, sent) of every usable adapter.
 fn counters() -> Vec<(String, u64, u64)> {
@@ -87,7 +128,10 @@ impl ksni::Tray for Tray {
         let mut menu: Vec<MenuItem<Self>> = vec![item(&header, "speedometer", false).into(), MenuItem::Separator];
         for (name, down, up) in &self.speeds {
             menu.push(SubMenu {
-                label: format!("{name}   ↓{down:.1} ↑{up:.1}").replace('_', "__"),
+                label: match self.online.lock().unwrap().isp.get(name).filter(|_| settings::on("isp")) {
+                    Some(isp) => format!("{name} · {isp}   ↓{down:.1} ↑{up:.1}"),
+                    None => format!("{name}   ↓{down:.1} ↑{up:.1}"),
+                }.replace('_', "__"),
                 icon_name: if name.starts_with('w') { "network-wireless" } else { "network-wired" }.into(),
                 submenu: limit_menu(name),
                 ..Default::default()
@@ -96,15 +140,15 @@ impl ksni::Tray for Tray {
         let auto = alive && control::auto_pause();
         menu.extend([
             MenuItem::Separator,
-            missing("Show ISP Names"),
-            missing("Use All Adapters"),
+            toggle("Show ISP Names", "isp"),
+            toggle("Use All Adapters", "all_adapters"),
             missing("Game Mode"),
             CheckmarkItem {
                 label: "Auto-Pause".into(), enabled: alive, checked: auto,
                 activate: Box::new(move |_| control::mark(if auto { "auto-off" } else { "auto-on" })),
                 ..Default::default()
             }.into(),
-            item("Internet Check", "utilities-system-monitor", false).into(),
+            SubMenu { label: "Internet Check".into(), icon_name: "utilities-system-monitor".into(), submenu: check_menu(), ..Default::default() }.into(),
             missing("Cool Down Phone"),
             CheckmarkItem {
                 label: "Start at Sign-In".into(), enabled: install::installed(), checked: install::at_sign_in(),
@@ -113,7 +157,7 @@ impl ksni::Tray for Tray {
                 }),
                 ..Default::default()
             }.into(),
-            missing("Check For Updates"),
+            toggle("Check For Updates", "updates"),
             item("Language", "preferences-desktop-locale", false).into(),
             StandardItem {
                 activate: Box::new(move |_| send(if on { "off" } else { "on" })),
@@ -129,6 +173,12 @@ impl ksni::Tray for Tray {
                 ..item("Quit", "system-shutdown", true)
             }.into(),
         ]);
+        if let Some(tag) = self.online.lock().unwrap().update.clone().filter(|_| settings::on("updates")) {
+            menu.push(StandardItem {
+                activate: Box::new(|_| { let _ = std::process::Command::new("xdg-open").arg("https://github.com/rishabhnjadhav/netuner/releases/latest").spawn(); }),
+                ..item(&format!("Update available: {tag}"), "system-software-update", true)
+            }.into());
+        }
         menu
     }
 }
@@ -139,7 +189,9 @@ pub fn run() -> io::Result<()> {
     let _lock = UnixListener::bind_addr(&SocketAddr::from_abstract_name(id)?)
         .map_err(|_| io::Error::other("the tray is already running"))?;
     if !control::running() { install::start_engine(); }
-    let handle = Tray { status: control::state(), speeds: Vec::new() }.spawn().map_err(io::Error::other)?;
+    let shared: Arc<Mutex<Online>> = Default::default();
+    watch_online(shared.clone());
+    let handle = Tray { online: shared, status: control::state(), speeds: Vec::new() }.spawn().map_err(io::Error::other)?;
     let mut last = counters();
     loop {
         thread::sleep(Duration::from_secs(1));

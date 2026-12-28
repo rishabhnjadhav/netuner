@@ -49,8 +49,17 @@ pub fn configure(addr: Ipv4Addr, ipv6: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Makes IPv6 fail at once, so apps fall back to IPv4, which every adapter carries.
+pub fn block_v6(block: bool) {
+    for dst in ["::/1", "8000::/1"] {
+        let verb = if block { "replace" } else { "del" };
+        let _ = ip(&["-6", "route", verb, "unreachable", dst]);
+    }
+}
+
 /// Removes the capturing routes. Already gone is fine.
 pub fn cleanup() {
+    block_v6(false);
     for (family, dst) in ROUTES {
         let _ = ip(&[family, "route", "del", dst, "dev", NAME]);
     }
