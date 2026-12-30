@@ -59,3 +59,14 @@ pub fn dial_pinned(index: u32, to: SocketAddr, timeout: u64) -> io::Result<TcpSt
     Ok(stream)
 }
 
+
+/// An iPhone tether: the ipheth driver, or an address in Apple's 172.20.10.0/28 hotspot.
+pub fn is_phone(name: &str) -> bool {
+    let driver = fs::read_link(format!("/sys/class/net/{name}/device/driver"));
+    if driver.is_ok_and(|d| d.ends_with("ipheth")) { return true; }
+    let out = std::process::Command::new("ip").args(["-o", "-4", "addr", "show", "dev", name]).output();
+    out.is_ok_and(|o| {
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        (2..15).any(|n| text.contains(&format!("172.20.10.{n}/28")))
+    })
+}

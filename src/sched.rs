@@ -32,6 +32,9 @@ pub struct Slot {
     pub limit: Arc<Limiter>,
     total: u64,
     failed: u64,
+    pub phone: bool,
+    pub cooling: bool,
+    heat: f64,
     down_until: [Option<Instant>; 2],
     flows: [Vec<Weak<AtomicU64>>; 2],
     bytes: [Arc<AtomicU64>; 2],
@@ -43,7 +46,7 @@ pub struct Slot {
 
 impl Slot {
     pub fn new(name: String, index: u32) -> Self {
-        Slot { name, index, state: [State::Unknown; 2], probed: [None; 2], limit: Default::default(), total: 0, failed: 0,
+        Slot { name, index, state: [State::Unknown; 2], probed: [None; 2], limit: Default::default(), total: 0, failed: 0, phone: false, cooling: false, heat: 0.0,
             down_until: [None; 2], flows: Default::default(), bytes: Default::default(),
             last: [0; 2], rate: [0.0; 2], peak: [0.0; 2], weight: [1.0; 2] }
     }
@@ -64,15 +67,38 @@ impl Slot {
 }
 
 #[derive(Default)]
-pub struct Sched { pub slots: Vec<Slot>, pub fixed: HashMap<String, f64> }
+pub struct Sched {
+    pub slots: Vec<Slot>,
+    pub fixed: HashMap<String, f64>,
+    pub cool: bool,
+    pub game_mode: bool,
+    /// Application UDP port -> (link, last seen) for flows that look like a game or call.
+    pub games: HashMap<u16, (u32, Instant)>,
+}
+
+/// What a cooling phone is held to, in bytes/s (20 Mbit/s).
+pub const COOL_RATE: f64 = 2_500_000.0;
 
 impl Sched {
     pub fn pick(&mut self, f: usize, tried: &[u32]) -> Option<(u32, Flow, Arc<AtomicU64>, Arc<Limiter>)> {
         let auto = self.fixed.is_empty();
         let tier = self.slots.iter().filter(|s| !tried.contains(&s.index)).map(|s| s.tier(f))
             .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))?;
-        let pool: Vec<usize> = (0..self.slots.len())
+        let mut pool: Vec<usize> = (0..self.slots.len())
             .filter(|&i| !tried.contains(&self.slots[i].index) && self.slots[i].tier(f) == tier).collect();
+        if self.game_mode {
+            // Keep new flows off a link with a game or call, if another can take them.
+            let playing = |i: &usize| self.games.values().any(|g| g.0 == self.slots[*i].index && g.1.elapsed() < Duration::from_secs(3));
+            if pool.iter().any(|i| !playing(i)) { pool.retain(|i| !playing(i)); }
+        }
+        // A phone stands by until the other links, at least as fast, are busy.
+        let phone = pool.iter().filter(|&&i| self.slots[i].phone).map(|&i| self.slots[i].peak[f]).fold(0.0, f64::max);
+        if phone >= MIN_PEAK {
+            let others: Vec<usize> = pool.iter().copied().filter(|&i| !self.slots[i].phone && self.slots[i].peak[f] >= phone).collect();
+            let busy: usize = others.iter().map(|&i| self.slots[i].count(0, true) + self.slots[i].count(1, true)).sum();
+            let rate: f64 = others.iter().map(|&i| self.slots[i].rate[0] + self.slots[i].rate[1]).sum();
+            if !others.is_empty() && busy < 3 && rate < 125_000.0 { pool = others; }
+        }
         // Random start so ties do not follow the arrival pattern.
         let start = RandomState::new().build_hasher().finish() as usize % pool.len();
         let (mut best, mut score) = (pool[start], f64::INFINITY);
@@ -91,9 +117,28 @@ impl Sched {
         Some((s.index, flow, s.bytes[f].clone(), s.limit.clone()))
     }
 
+    /// The link a game's next socket should stay on.
+    pub fn game_link(&self, port: u16) -> Option<u32> {
+        self.games.get(&port).filter(|g| self.game_mode && g.1.elapsed() < Duration::from_secs(3)).map(|g| g.0)
+    }
+    pub fn saw_game(&mut self, port: u16, index: u32) { self.games.insert(port, (index, Instant::now())); }
+
     /// Called once a second.
     pub fn tick(&mut self) {
         const SEC: f64 = 1.0;
+        self.games.retain(|_, g| g.1.elapsed() < Duration::from_secs(3));
+        for s in &mut self.slots {
+            // Three minutes of flat-out work heats a phone; two seconds of rest repay one.
+            if !self.cool || !s.phone { (s.heat, s.cooling) = (0.0, false); continue; }
+            let working = s.rate[0] + s.rate[1] >= 0.8 * COOL_RATE;
+            s.heat = if working { (s.heat + SEC).min(180.0) } else { (s.heat - SEC / 2.0).max(0.0) };
+            if s.heat >= 180.0 {
+                s.cooling = true;
+                s.peak = s.peak.map(|p| p.min(COOL_RATE));
+            } else if s.heat <= 90.0 {
+                s.cooling = false;
+            }
+        }
         for f in 0..2 {
             let n = self.slots.len();
             let busy_sum: usize = self.slots.iter().map(|s| s.count(f, true)).sum();

@@ -12,6 +12,8 @@ mod sched;
 #[cfg(target_os = "linux")]
 mod settings;
 #[cfg(target_os = "linux")]
+mod i18n;
+#[cfg(target_os = "linux")]
 mod online;
 mod socks;
 #[cfg_attr(target_os = "linux", path = "net_linux.rs")]
@@ -47,11 +49,21 @@ fn monitor(sched: Shared, include: Vec<String>) {
                 if !s.slots.iter().any(|s| s.index == index) { s.slots.push(Slot::new(name, index)); }
             }
         }
+        #[cfg(target_os = "linux")]
+        {
+            s.cool = settings::get("cool").as_deref() == Some("on");
+            s.game_mode = settings::get("game").as_deref() == Some("on");
+            if second % 3 == 0 {
+                for slot in &mut s.slots { slot.phone = net::is_phone(&slot.name); }
+            }
+        }
         s.tick();
         let caps = limit::load(); // picks up `netuner limit` while running
         for slot in &s.slots {
             let mbit = caps.get(&slot.name).copied().unwrap_or(0.0);
-            slot.limit.rate.store((mbit * 125_000.0) as u64, SeqCst);
+            let mut rate = (mbit * 125_000.0) as u64;
+            if slot.cooling && (rate == 0 || rate as f64 > sched::COOL_RATE) { rate = sched::COOL_RATE as u64; }
+            slot.limit.rate.store(rate, SeqCst);
         }
         for slot in &mut s.slots {
             for f in 0..2 {

@@ -34,7 +34,15 @@ async fn copy(mut r: impl AsyncRead + Unpin, mut w: impl AsyncWrite + Unpin, flo
 async fn udp(mut app: IpStackUdpStream, sched: Arc<Mutex<Sched>>) -> io::Result<()> {
     let to: SocketAddr = app.peer_addr();
     if to.is_ipv6() { return Ok(()); }
-    let Some((index, flow, bytes, limit)) = sched.lock().unwrap().pick(0, &[]) else { return Ok(()) };
+    let port = app.local_addr().port();
+    let picked = {
+        let mut s = sched.lock().unwrap();
+        // A game's new socket stays on the link the game already uses.
+        let others = s.game_link(port).map(|keep| s.slots.iter().map(|x| x.index).filter(|&i| i != keep).collect::<Vec<_>>());
+        s.pick(0, &others.unwrap_or_default())
+    };
+    let Some((index, flow, bytes, limit)) = picked else { return Ok(()) };
+    let (started, mut packets, mut small, mut total) = (std::time::Instant::now(), 0u64, 0u64, 0u64);
     let sock = std::net::UdpSocket::bind("0.0.0.0:0")?;
     // SAFETY: valid fd and a 4-byte option value (SOL_SOCKET, SO_BINDTOIFINDEX).
     if unsafe { setsockopt(sock.as_raw_fd(), 1, 62, index.to_ne_bytes().as_ptr(), 4) } != 0 {
@@ -52,6 +60,12 @@ async fn udp(mut app: IpStackUdpStream, sched: Arc<Mutex<Sched>>) -> io::Result<
             _ = idle => break,
         };
         if n == 0 && dir == 0 { break; }
+        (packets, small, total) = (packets + 1, small + (n < 512) as u64, total + n as u64);
+        let secs = started.elapsed().as_secs_f64();
+        // Steady, small packets under 1 Mbit/s: a game or a call.
+        if secs >= 5.0 && packets as f64 / secs >= 5.0 && small * 2 >= packets && total as f64 * 8.0 / secs < 1e6 {
+            sched.lock().unwrap().saw_game(port, index);
+        }
         bytes.fetch_add(n as u64, SeqCst);
         let _ = flow.try_update(SeqCst, SeqCst, |v| (v != 0).then(now));
         tokio::time::sleep(limit.reserve(dir, n)).await;

@@ -1,5 +1,5 @@
 //! Status tray (after internal/tray), run as the desktop user; it controls `netuner run`.
-use crate::{control, install, limit, logo, online, settings};
+use crate::{control, i18n::{self, tr}, install, limit, logo, online, settings};
 use std::{collections::HashMap, sync::{Arc, Mutex}};
 use std::os::{linux::net::SocketAddrExt, unix::net::{SocketAddr, UnixListener}};
 use ksni::{blocking::TrayMethods, menu::*, MenuItem};
@@ -12,10 +12,10 @@ struct Tray { status: Option<String>, speeds: Vec<(String, f64, f64)>, online: A
 #[derive(Default)]
 struct Online { isp: HashMap<String, String>, update: Option<String> }
 
-fn toggle(label: &str, key: &'static str) -> MenuItem<Tray> {
-    let ticked = settings::on(key);
+fn toggle(label: &str, key: &'static str, default: bool) -> MenuItem<Tray> {
+    let ticked = settings::get(key).map_or(default, |v| v == "on");
     CheckmarkItem {
-        label: label.into(), checked: ticked,
+        label: tr(label), checked: ticked,
         activate: Box::new(move |_| settings::set(key, if ticked { "off" } else { "on" })),
         ..Default::default()
     }.into()
@@ -58,12 +58,16 @@ fn counters() -> Vec<(String, u64, u64)> {
 }
 
 fn item(label: &str, icon: &str, enabled: bool) -> StandardItem<Tray> {
-    StandardItem { label: label.into(), icon_name: icon.into(), enabled, ..Default::default() }
+    StandardItem { label: tr(label), icon_name: icon.into(), enabled, ..Default::default() }
 }
 
-/// A Net-Merge setting that Netuner does not have yet: shown greyed out and unticked.
-fn missing(label: &str) -> MenuItem<Tray> {
-    CheckmarkItem { label: label.into(), enabled: false, ..Default::default() }.into()
+fn language_menu() -> Vec<MenuItem<Tray>> {
+    let current = i18n::current();
+    i18n::LANGUAGES.iter().enumerate().map(|(n, &(id, name))| CheckmarkItem {
+        label: name.into(), checked: n == current,
+        activate: Box::new(move |_: &mut Tray| settings::set("lang", id)),
+        ..Default::default()
+    }.into()).collect()
 }
 
 /// (adapter, Mbit/s, active flows) from the status text.
@@ -84,7 +88,7 @@ fn limit_menu(name: &str) -> Vec<MenuItem<Tray>> {
     std::iter::once(None).chain(PRESETS.into_iter().map(Some)).map(|cap| {
         let name = name.to_string();
         CheckmarkItem {
-            label: cap.map_or("Unlimited".into(), |c| format!("{c} Mbit/s")),
+            label: cap.map_or(tr("Unlimited"), |c| format!("{c} Mbit/s")),
             checked: cap == current,
             activate: Box::new(move |_: &mut Tray| {
                 let value = cap.map_or("unlimited".into(), |c| c.to_string());
@@ -122,8 +126,8 @@ impl ksni::Tray for Tray {
         let (down, up) = self.speeds.iter().fold((0.0, 0.0), |t, a| (t.0 + a.1, t.1 + a.2));
         let header = match (alive, on) {
             (false, _) => "netuner is not running".into(),
-            (true, false) => "Paused".into(),
-            (true, true) => format!("Merging  ·  ↓{down:.1} ↑{up:.1} Mbps"),
+            (true, false) => tr("Paused"),
+            (true, true) => format!("{}  ·  ↓{down:.1} ↑{up:.1} Mbps", tr("Merging")),
         };
         let mut menu: Vec<MenuItem<Self>> = vec![item(&header, "speedometer", false).into(), MenuItem::Separator];
         for (name, down, up) in &self.speeds {
@@ -140,25 +144,25 @@ impl ksni::Tray for Tray {
         let auto = alive && control::auto_pause();
         menu.extend([
             MenuItem::Separator,
-            toggle("Show ISP Names", "isp"),
-            toggle("Use All Adapters", "all_adapters"),
-            missing("Game Mode"),
+            toggle("Show ISP Names", "isp", true),
+            toggle("Use All Adapters", "all_adapters", true),
+            toggle("Game Mode", "game", false),
             CheckmarkItem {
-                label: "Auto-Pause".into(), enabled: alive, checked: auto,
+                label: tr("Auto-Pause"), enabled: alive, checked: auto,
                 activate: Box::new(move |_| control::mark(if auto { "auto-off" } else { "auto-on" })),
                 ..Default::default()
             }.into(),
-            SubMenu { label: "Internet Check".into(), icon_name: "utilities-system-monitor".into(), submenu: check_menu(), ..Default::default() }.into(),
-            missing("Cool Down Phone"),
+            SubMenu { label: tr("Internet Check"), icon_name: "utilities-system-monitor".into(), submenu: check_menu(), ..Default::default() }.into(),
+            toggle("Cool Down Phone", "cool", false),
             CheckmarkItem {
-                label: "Start at Sign-In".into(), enabled: install::installed(), checked: install::at_sign_in(),
+                label: tr("Start at Sign-In"), enabled: install::installed(), checked: install::at_sign_in(),
                 activate: Box::new(|_| {
                     if let Err(e) = install::set_at_sign_in(!install::at_sign_in()) { eprintln!("netuner: {e}"); }
                 }),
                 ..Default::default()
             }.into(),
-            toggle("Check For Updates", "updates"),
-            item("Language", "preferences-desktop-locale", false).into(),
+            toggle("Check For Updates", "updates", true),
+            SubMenu { label: tr("Language"), icon_name: "preferences-desktop-locale".into(), submenu: language_menu(), ..Default::default() }.into(),
             StandardItem {
                 activate: Box::new(move |_| send(if on { "off" } else { "on" })),
                 ..if on { item("Pause Merging", "media-playback-pause", alive) }

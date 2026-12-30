@@ -24,6 +24,8 @@ Builds on CachyOS with rustc 1.100.1 and passes its 5 tests. Not yet tried with 
 
 - Use All Adapters, Internet Check (without Network's Own DNS), ISP names (from ipinfo.io), Check For Updates: not tested. The update check finds nothing while the repository is private.
 
+- Game Mode, iPhone standby and Cool Down, menu translations: not tested. Android tethers are not detected as phones; the game check ignores the peer count.
+
 ## Known differences
 Probe failures are set aside only while a link receives data (the original also considers uploads and recent timeouts).
 Limit file format and location, auto-pause timing need checking.
