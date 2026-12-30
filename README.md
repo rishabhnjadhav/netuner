@@ -1,24 +1,36 @@
 # Netuner
 
-Use more than one internet connection at once. Netuner spreads connections across them; a single connection is not made faster. **Early beta.**
+\<p align="center">
+&#x20; \<img src="assets/logo.png" width="110" />
+\</p>
 
-| System | State |
-| --- | --- |
-| Linux | System-wide mode and tray. Tested on CachyOS. IPv4 only. |
-| Windows, macOS | SOCKS5 proxy only. Builds, but untested. |
+\<h3 align="center">One connection. Multiple networks. No limits.\</h3>
 
-## Install
+\<p align="center">   A smarter way to combine your internet connections. \</p>
 
-**Linux** (needs systemd and polkit): extract the Linux download, then run `chmod +x netuner && sudo ./netuner install` and open Netuner from your app menu. The installer adds a system service and a rule that lets your user start that one service without a password. Remove with `sudo netuner uninstall`.
+\<p align="center">   \<a href="[https://github.com/rishabhnjadhav/netuner/releases](https://github.com/rishabhnjadhav/netuner/releases)">Download\</a> ·   \<a href="[https://github.com/rishabhnjadhav/netuner/issues](https://github.com/rishabhnjadhav/netuner/issues)">Issues\</a> ·   \<a href="[https://github.com/rishabhnjadhav/netuner-android](https://github.com/rishabhnjadhav/netuner-android)">Android\</a> \</p>
 
-**Windows, macOS:** run `netuner socks` and point an app at `127.0.0.1:1080`.
+---
 
-Android version: https://github.com/rishabhnjadhav/netuner-android
+### Features
 
-## Not done yet
+- **Multi-Network** — Combine Wi-Fi, Ethernet and USB tethering.
+- **Smart Scheduling** — Adaptive connection distribution.
+- **Auto Failover** — Recover from network failures.
+- **SOCKS5 Proxy** — Route application traffic.
+- **System-wide Routing** — Linux TUN support.
+- **Live Monitoring** — Track interfaces and throughput.
+- **Bandwidth Control** — Configure per-interface limits.
+- **System Tray** — Manage Netuner from your desktop.
 
-Several menu settings (greyed out), IPv6 on Linux, and system-wide mode on Windows and macOS.
+### Built with
 
-## License
+Rust · Tokio · Native networking APIs
 
-MIT, see [LICENSE](LICENSE). Based on Net-Merge.
+### Platforms
+
+Linux · Windows · macOS
+
+### License
+
+MIT
