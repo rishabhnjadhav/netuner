@@ -168,7 +168,7 @@ impl ksni::Tray for Tray {
                 ..if on { item("Pause Merging", "media-playback-pause", alive) }
                   else { item("Start Merging", "media-playback-start", alive) }
             }.into(),
-            item(concat!("v", env!("CARGO_PKG_VERSION")), "help-about", false).into(),
+            item(concat!("v", env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR")), "help-about", false).into(),
             StandardItem {
                 activate: Box::new(|_| {
                     if control::running() { let _ = control::send("quit"); }
