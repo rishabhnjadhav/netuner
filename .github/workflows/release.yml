@@ -32,6 +32,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" netuner-* --repo "$GITHUB_REPOSITORY" --title "Netuner $GITHUB_REF_NAME (beta)" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" netuner-* --repo "$GITHUB_REPOSITORY" --title "Netuner $GITHUB_REF_NAME" --notes "Windows and macOS are experimental (SOCKS5 proxy only, untested)." --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
