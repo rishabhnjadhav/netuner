@@ -1,37 +1,113 @@
 name: release
+
 on:
   push:
     tags: ["v*"]
+
 permissions:
   contents: write
+
 jobs:
-  desktop:
-    strategy:
-      matrix:
-        include:
-          - { os: ubuntu-latest, name: linux }
-          - { os: windows-latest, name: windows }
-          - { os: macos-latest, name: macos }
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --release
-      - shell: bash
+      - name: Build
+        run: cargo build --locked --release
+
+      - name: Package Linux releases
+        shell: bash
         run: |
-          cd target/release
-          if [ -f netuner.exe ]; then 7z a ../../netuner-${{ matrix.name }}.zip netuner.exe
-          else tar czf ../../netuner-${{ matrix.name }}.tar.gz netuner; fi
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          tar czf dist/netuner-linux-x86_64.tar.gz -C target/release netuner
+
+          mkdir -p pkg-deb/DEBIAN pkg-deb/usr/bin
+          install -m 755 target/release/netuner pkg-deb/usr/bin/netuner
+          cat > pkg-deb/DEBIAN/control <<CONTROL
+          Package: netuner
+          Version: ${VERSION}
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Rishabh Jadhav
+          Description: Multi-interface network manager
+           Intelligent network interface scheduling and SOCKS5 proxy.
+          CONTROL
+          dpkg-deb --build --root-owner-group pkg-deb dist/netuner_${VERSION}_amd64.deb
+
+          sudo apt-get update
+          sudo apt-get install -y rpm
+          mkdir -p "$HOME/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cp target/release/netuner "$HOME/rpmbuild/SOURCES/netuner"
+          cat > "$HOME/rpmbuild/SPECS/netuner.spec" <<SPEC
+          Name: netuner
+          Version: ${VERSION}
+          Release: 1
+          Summary: Multi-interface network manager
+          License: MIT
+          BuildArch: x86_64
+          Source0: netuner
+          %description
+          Intelligent network interface scheduling and SOCKS5 proxy.
+          %prep
+          %build
+          %install
+          mkdir -p %{buildroot}/usr/bin
+          install -m 755 %{SOURCE0} %{buildroot}/usr/bin/netuner
+          %files
+          /usr/bin/netuner
+          SPEC
+          rpmbuild -bb --define "_topdir $HOME/rpmbuild" "$HOME/rpmbuild/SPECS/netuner.spec"
+          cp "$HOME"/rpmbuild/RPMS/x86_64/*.rpm dist/
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: netuner-${{ matrix.name }}.*
+          name: linux
+          path: dist/*
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --release
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          7z a dist/netuner-windows-x86_64.zip target/release/netuner.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --release
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cd target/release
+          zip "../../dist/netuner-macos-${{ runner.arch }}.zip" netuner
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
   publish:
-    needs: [desktop]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          path: release
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" netuner-* --repo "$GITHUB_REPOSITORY" --title "Netuner $GITHUB_REF_NAME" --notes "Windows and macOS are experimental (SOCKS5 proxy only, untested)." --generate-notes
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*             --repo "$GITHUB_REPOSITORY"             --title "Netuner $GITHUB_REF_NAME"             --generate-notes
