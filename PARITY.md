@@ -26,6 +26,8 @@ Builds on CachyOS with rustc 1.100.1 and passes its 5 tests. Not yet tried with 
 
 - Game Mode, iPhone standby and Cool Down, menu translations: not tested. Android tethers are not detected as phones; the game check ignores the peer count.
 
+- IPv6 capture for TCP and UDP (not tested). When no adapter has IPv6 it is left on its normal path.
+
 ## Known differences
 Probe failures are set aside only while a link receives data (the original also considers uploads and recent timeouts).
 Limit file format and location, auto-pause timing need checking.

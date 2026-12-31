@@ -49,17 +49,34 @@ pub fn configure(addr: Ipv4Addr, ipv6: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Makes IPv6 fail at once, so apps fall back to IPv4, which every adapter carries.
-pub fn block_v6(block: bool) {
+/// What happens to IPv6 while merging.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum V6 {
+    /// Left on its normal path (no adapter has it).
+    Direct,
+    /// Fails at once, so apps fall back to IPv4, which every adapter carries.
+    Blocked,
+    /// Goes through the TUN and is balanced.
+    Captured,
+}
+
+pub fn set_v6(mode: V6) {
+    if mode == V6::Captured {
+        if let Err(e) = ip(&["-6", "addr", "replace", IP6, "dev", NAME, "nodad"]) { eprintln!("warning: IPv6 not captured: {e}"); }
+    }
     for dst in ["::/1", "8000::/1"] {
-        let verb = if block { "replace" } else { "del" };
-        let _ = ip(&["-6", "route", verb, "unreachable", dst]);
+        let done = match mode {
+            V6::Captured => ip(&["-6", "route", "replace", dst, "dev", NAME]),
+            V6::Blocked => ip(&["-6", "route", "replace", "unreachable", dst]),
+            V6::Direct => { let _ = ip(&["-6", "route", "del", "unreachable", dst]); let _ = ip(&["-6", "route", "del", dst, "dev", NAME]); Ok(()) }
+        };
+        if let Err(e) = done { eprintln!("warning: IPv6 route {dst}: {e}"); }
     }
 }
 
 /// Removes the capturing routes. Already gone is fine.
 pub fn cleanup() {
-    block_v6(false);
+    set_v6(V6::Direct);
     for (family, dst) in ROUTES {
         let _ = ip(&[family, "route", "del", dst, "dev", NAME]);
     }

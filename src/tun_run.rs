@@ -33,17 +33,17 @@ async fn copy(mut r: impl AsyncRead + Unpin, mut w: impl AsyncWrite + Unpin, flo
 
 async fn udp(mut app: IpStackUdpStream, sched: Arc<Mutex<Sched>>) -> io::Result<()> {
     let to: SocketAddr = app.peer_addr();
-    if to.is_ipv6() { return Ok(()); }
+    let f = to.is_ipv6() as usize;
     let port = app.local_addr().port();
     let picked = {
         let mut s = sched.lock().unwrap();
         // A game's new socket stays on the link the game already uses.
         let others = s.game_link(port).map(|keep| s.slots.iter().map(|x| x.index).filter(|&i| i != keep).collect::<Vec<_>>());
-        s.pick(0, &others.unwrap_or_default())
+        s.pick(f, &others.unwrap_or_default())
     };
     let Some((index, flow, bytes, limit)) = picked else { return Ok(()) };
     let (started, mut packets, mut small, mut total) = (std::time::Instant::now(), 0u64, 0u64, 0u64);
-    let sock = std::net::UdpSocket::bind("0.0.0.0:0")?;
+    let sock = std::net::UdpSocket::bind(if f == 1 { "[::]:0" } else { "0.0.0.0:0" })?;
     // SAFETY: valid fd and a 4-byte option value (SOL_SOCKET, SO_BINDTOIFINDEX).
     if unsafe { setsockopt(sock.as_raw_fd(), 1, 62, index.to_ne_bytes().as_ptr(), 4) } != 0 {
         return Err(io::Error::last_os_error());
@@ -88,8 +88,8 @@ pub async fn run(sched: Arc<Mutex<Sched>>) -> io::Result<()> {
     let mut timer = tokio::time::interval(Duration::from_millis(250));
     let (mut auto, mut auto_enabled, mut user_off) = (AutoPause::new(), true, false);
     let mut checked = std::time::Instant::now();
-    let (mut blocked, mut v6_checked) = (false, std::time::Instant::now());
-    tun_linux::block_v6(false); // left over from a run that was killed
+    let (mut v6, mut v6_checked) = (tun_linux::V6::Direct, std::time::Instant::now());
+    tun_linux::set_v6(tun_linux::V6::Direct); // left over from a run that was killed
     loop {
         let stream = tokio::select! {
             s = stack.accept() => s.map_err(io::Error::other)?,
@@ -114,13 +114,21 @@ pub async fn run(sched: Arc<Mutex<Sched>>) -> io::Result<()> {
                     else { tun_linux::cleanup(); }
                     on = want;
                 }
-                if !on { blocked = false; } // cleanup() removed the routes
+                if !on { v6 = tun_linux::V6::Direct; } // cleanup() removed the routes
                 else if v6_checked.elapsed() >= Duration::from_secs(1) {
                     v6_checked = std::time::Instant::now();
-                    let block = crate::settings::on("all_adapters") && !sched.lock().unwrap().v6_covers_all();
-                    if block != blocked { tun_linux::block_v6(block); blocked = block; }
+                    let want_v6 = {
+                        let s = sched.lock().unwrap();
+                        let any = s.snapshot().iter().any(|row| row.3 == crate::sched::State::Up);
+                        match (any, crate::settings::on("all_adapters") && !s.v6_covers_all()) {
+                            (false, _) => tun_linux::V6::Direct,
+                            (true, true) => tun_linux::V6::Blocked,
+                            (true, false) => tun_linux::V6::Captured,
+                        }
+                    };
+                    if want_v6 != v6 { tun_linux::set_v6(want_v6); v6 = want_v6; }
                 }
-                control::publish(on.then(|| format!("netuner is ON (tun, pid {}, up {}s)\nIPv6: not captured (blocked while Use All Adapters applies)\n{}",
+                control::publish(on.then(|| format!("netuner is ON (tun, pid {}, up {}s)\nIPv6: {v6:?}\n{}",
                     std::process::id(), since.elapsed().as_secs(), sched.lock().unwrap().report())), auto_enabled);
                 continue;
             }
@@ -131,7 +139,6 @@ pub async fn run(sched: Arc<Mutex<Sched>>) -> io::Result<()> {
             IpStackStream::Tcp(app) => {
                 tokio::spawn(async move {
                     let to = app.peer_addr();
-                    if to.is_ipv6() { return; }
                     let dialed = tokio::task::spawn_blocking(move || socks::dial(&sched, &to.ip().to_string(), to.port())).await;
                     let Ok(Ok((up, flow, bytes, limit))) = dialed else { return };
                     if up.set_nonblocking(true).is_err() { return; }
