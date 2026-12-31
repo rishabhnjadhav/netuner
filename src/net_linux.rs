@@ -70,3 +70,43 @@ pub fn is_phone(name: &str) -> bool {
         (2..15).any(|n| text.contains(&format!("172.20.10.{n}/28")))
     })
 }
+
+/// Network's Own DNS check: ask the adapter's resolvers (router, ISP, phone) for a
+/// random name, so a cached answer cannot pass.
+pub fn dns_probe(name: &str, index: u32, v6: bool) -> bool {
+    use std::hash::{BuildHasher, Hasher};
+    use std::net::{Ipv6Addr, SocketAddrV6, UdpSocket};
+    let field = if v6 { "IP6.DNS" } else { "IP4.DNS" };
+    let Ok(out) = std::process::Command::new("nmcli").args(["-e", "no", "-g", field, "device", "show", name]).output() else { return false };
+    let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let id = (random as u16).to_be_bytes();
+    // Header: id, recursion wanted, one question.
+    let mut query = vec![id[0], id[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in [format!("{random:016x}").as_str(), "check", "example", "com"] {
+        query.push(label.len() as u8);
+        query.extend_from_slice(label.as_bytes());
+    }
+    query.extend_from_slice(&[0, 0, 1, 0, 1]);
+    String::from_utf8_lossy(&out.stdout).split(['|', '\n']).filter_map(|s| s.trim().parse::<IpAddr>().ok()).any(|server| {
+        let (bind, to) = match server {
+            IpAddr::V4(_) => ("0.0.0.0:0", SocketAddr::new(server, 53)),
+            // Link-local resolvers need the interface as their scope.
+            IpAddr::V6(ip) => ("[::]:0", SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::from(ip.octets()), 53, 0, index))),
+        };
+        let ask = || -> io::Result<bool> {
+            let socket = UdpSocket::bind(bind)?;
+            // SAFETY: a valid descriptor and a 4-byte value (SOL_SOCKET, SO_BINDTOIFINDEX).
+            if unsafe { setsockopt(socket.as_raw_fd(), 1, 62, index.to_ne_bytes().as_ptr(), 4) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+            socket.connect(to)?;
+            socket.send(&query)?;
+            let mut reply = [0; 512];
+            let n = socket.recv(&mut reply)?;
+            // Same id, a response, and either an answer or "no such name".
+            Ok(n >= 12 && reply[..2] == id && reply[2] & 0x80 != 0 && matches!(reply[3] & 0x0f, 0 | 3))
+        };
+        ask().unwrap_or(false)
+    })
+}

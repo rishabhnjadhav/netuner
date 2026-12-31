@@ -73,6 +73,8 @@ fn monitor(sched: Shared, include: Vec<String>) {
                     continue;
                 }
                 slot.probed[f] = Some(Instant::now());
+                #[allow(unused_variables)]
+                let name = slot.name.clone();
                 let (index, sched) = (slot.index, sched.clone());
                 thread::spawn(move || {
                     #[cfg(target_os = "linux")]
@@ -80,6 +82,8 @@ fn monitor(sched: Shared, include: Vec<String>) {
                     #[cfg(not(target_os = "linux"))]
                     let targets: &[&str] = [&["1.1.1.1:443", "8.8.8.8:443"][..], &["[2606:4700:4700::1111]:443"][..]][f];
                     let up = targets.iter().any(|t| dial_pinned(index, t.parse().unwrap(), 2).is_ok());
+                    #[cfg(target_os = "linux")]
+                    let up = up || (settings::get("check").as_deref() == Some("network") && net::dns_probe(&name, index, f == 1));
                     sched.lock().unwrap().probe_result(index, f, up);
                 });
             }

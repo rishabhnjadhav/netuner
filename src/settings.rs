@@ -1,9 +1,10 @@
 //! Menu settings, shared by the tray and the engine (key=value beside the limits file).
 use std::{fs, path::PathBuf};
 
-pub const CHECKS: [(&str, &str, [&[&str]; 2]); 3] = [
+pub const CHECKS: [(&str, &str, [&[&str]; 2]); 4] = [
     ("default", "Cloudflare + Google", [&["1.1.1.1:443", "8.8.8.8:443"], &["[2606:4700:4700::1111]:443", "[2001:4860:4860::8888]:443"]]),
     ("msapple", "Microsoft + Apple", [&["13.107.42.14:443", "17.253.144.10:443"], &[]]),
+    ("network", "Network's Own DNS", [&[], &[]]),
     ("alidns", "AliDNS (China)", [&["223.5.5.5:443", "223.6.6.6:443"], &["[2400:3200::1]:443", "[2400:3200:baba::1]:443"]]),
 ];
 

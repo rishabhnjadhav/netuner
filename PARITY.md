@@ -22,7 +22,7 @@ Builds on CachyOS with rustc 1.100.1 and passes its 5 tests. Not yet tried with 
 
 - Windows and macOS: `list`, `limit`, `socks` only (not compiled or tested). Android: app plus Rust engine (not compiled or tested; no per-app grouping or link-speed seeding).
 
-- Use All Adapters, Internet Check (without Network's Own DNS), ISP names (from ipinfo.io), Check For Updates: not tested. The update check finds nothing while the repository is private.
+- Use All Adapters, Internet Check (Network's Own DNS needs NetworkManager), ISP names (from ipinfo.io), Check For Updates: not tested. The update check finds nothing while the repository is private.
 
 - Game Mode, iPhone standby and Cool Down, menu translations: not tested. Android tethers are not detected as phones; the game check ignores the peer count.
 
